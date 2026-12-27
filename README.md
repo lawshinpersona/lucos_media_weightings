@@ -54,7 +54,7 @@ All test files live in `src/`:
 
 `compare-festivals.py` is a read-only report comparing the `christmas`/`halloween` collections (and any extras) with tracks tagged `about`/`associatedWith` the matching eolas festival. It never writes a weighting or tag, and prints track ids and counts only (no titles or paths).
 
-Dev can't reach a media API, so run it in production, where the container holds a read key:
+A development media API doesn't hold the real library, so run it in production, where the container holds a read key:
 
 ```
 docker exec lucos_media_weightings pipenv run python -u /home/jobrunner/compare-festivals.py [slug=festival_uri ...]
