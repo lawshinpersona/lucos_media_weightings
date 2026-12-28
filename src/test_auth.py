@@ -51,10 +51,13 @@ def run_key_parse(comment, client_keys, expected):
 run_key_parse("_get_valid_keys returns empty set when CLIENT_KEYS not set", None, set())
 run_key_parse("_get_valid_keys parses single pair", "svc=mytoken", {"mytoken"})
 run_key_parse("_get_valid_keys parses multiple pairs", "a=tokenA;b=tokenB", {"tokenA", "tokenB"})
+run_key_parse("_get_valid_keys drops entries with no value", "svc=;b=tokenB", {"tokenB"})
 
-# is_authorised tests (Phase 3 behaviour)
+# is_authorised tests (fail-closed behaviour)
 is_authorised_tests = [
-	("no CLIENT_KEYS → accept", {}, None, True),
+	("no CLIENT_KEYS → reject (fail closed)", {}, None, False),
+	("empty CLIENT_KEYS → reject (fail closed)", {}, "", False),
+	("CLIENT_KEYS with no usable entry → reject (fail closed)", {"HTTP_AUTHORIZATION": "Bearer "}, "svc=", False),
 	("valid token → accept", {"HTTP_AUTHORIZATION": "Bearer mysecrettoken"}, "svc=mysecrettoken", True),
 	("missing header → reject", {}, "svc=mysecrettoken", False),
 	("invalid token → reject", {"HTTP_AUTHORIZATION": "Bearer wrongtoken"}, "svc=mysecrettoken", False),
@@ -62,6 +65,7 @@ is_authorised_tests = [
 	("multiple keys, first matches", {"HTTP_AUTHORIZATION": "Bearer tokenA"}, "a=tokenA;b=tokenB", True),
 	("multiple keys, second matches", {"HTTP_AUTHORIZATION": "Bearer tokenB"}, "a=tokenA;b=tokenB", True),
 	("multiple keys, none match", {"HTTP_AUTHORIZATION": "Bearer tokenC"}, "a=tokenA;b=tokenB", False),
+	("malformed entry alongside a valid one → valid token accepted", {"HTTP_AUTHORIZATION": "Bearer tokenB"}, "svc=;b=tokenB", True),
 ]
 
 for comment, environ, client_keys, expected in is_authorised_tests:
@@ -70,7 +74,7 @@ for comment, environ, client_keys, expected in is_authorised_tests:
 if "CLIENT_KEYS" in os.environ:
 	del os.environ["CLIENT_KEYS"]
 
-total = 3 + len(is_authorised_tests)
+total = 4 + len(is_authorised_tests)
 if failures > 0:
 	print(f"\033[91m{failures} failures\033[0m in {total} tests.")
 	sys.exit(1)
