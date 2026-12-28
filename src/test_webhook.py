@@ -41,6 +41,10 @@ for mod_name in _STUB_MOD_NAMES:
 
 failures = 0
 
+# Auth fails closed, so the suite presents a throwaway token rather than relying
+# on the old "no CLIENT_KEYS means every request is authorised" open mode.
+TEST_TOKEN = "test-token"
+
 def make_environ(body_dict):
 	"""Build a minimal WSGI environ for a POST /weight-track request."""
 	body = _json.dumps(body_dict).encode("utf-8")
@@ -49,6 +53,7 @@ def make_environ(body_dict):
 		"PATH_INFO": "/weight-track",
 		"CONTENT_LENGTH": str(len(body)),
 		"wsgi.input": io.BytesIO(body),
+		"HTTP_AUTHORIZATION": "Bearer " + TEST_TOKEN,
 	}
 
 def run_request(environ):
@@ -76,8 +81,8 @@ def test(comment, passed):
 		print(f"\033[91mFailed\033[0m {comment}")
 		failures += 1
 
-# Clear CLIENT_KEYS so all requests are authorised by default
-os.environ.pop("CLIENT_KEYS", None)
+# Link a throwaway client key so the suite exercises the authenticated path
+os.environ["CLIENT_KEYS"] = "test=" + TEST_TOKEN
 
 mock_track = {
 	"id": 42,
@@ -117,6 +122,7 @@ bad_environ = {
 	"PATH_INFO": "/weight-track",
 	"CONTENT_LENGTH": str(len(bad_body)),
 	"wsgi.input": io.BytesIO(bad_body),
+	"HTTP_AUTHORIZATION": "Bearer " + TEST_TOKEN,
 }
 status, body = run_request(bad_environ)
 test("invalid JSON body returns 400", status.startswith("400"))
@@ -275,7 +281,21 @@ with mock.patch.object(server, "debug") as mock_debug, \
 	test("/_info access log uses debug level", "/_info" in access_debug)
 	test("/_info access log does not use info level", access_info == "")
 
-total = 26  # individual assertions across 18 test blocks
+# Test 18: a request without a valid token is refused with 401 (auth fails closed)
+no_auth = make_environ({"type": "trackAdded", "url": "http://media.l42.eu/tracks/42"})
+del no_auth["HTTP_AUTHORIZATION"]
+status, body = run_request(no_auth)
+test("request without a token returns 401 Unauthorized", status.startswith("401"))
+test("request without a token returns the invalid API key body", "Invalid API Key" in body)
+
+# Test 19: an empty CLIENT_KEYS configuration refuses every request rather than
+# silently turning authentication off (lucas42/lucos_media_weightings#351)
+os.environ["CLIENT_KEYS"] = ""
+status, body = run_request(make_environ({"type": "trackAdded", "url": "http://media.l42.eu/tracks/42"}))
+test("empty CLIENT_KEYS refuses the request with 401", status.startswith("401"))
+os.environ["CLIENT_KEYS"] = "test=" + TEST_TOKEN
+
+total = 29  # individual assertions across 20 test blocks
 if failures > 0:
 	print(f"\033[91m{failures} failures\033[0m in {total} assertions.")
 	sys.exit(1)
