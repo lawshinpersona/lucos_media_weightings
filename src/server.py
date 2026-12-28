@@ -54,13 +54,20 @@ def _get_valid_keys():
 	client_keys_str = os.environ.get("CLIENT_KEYS", "")
 	if not client_keys_str:
 		return set()
-	return {pair.split("=", 1)[1] for pair in client_keys_str.split(";") if "=" in pair}
+	# An entry with an empty value (e.g. "svc=") carries no usable token; dropping it
+	# means a malformed entry cannot stand in for a credential.
+	return {pair.split("=", 1)[1] for pair in client_keys_str.split(";") if "=" in pair and pair.split("=", 1)[1]}
 
 def is_authorised(environ):
-	"""Return True if the request has a valid Bearer token, or if CLIENT_KEYS is not configured."""
+	"""Return True only if the request has a valid Bearer token.
+
+	Authentication fails closed: when CLIENT_KEYS is absent, empty or has no
+	usable entry, every request is refused.  A missing or broken variable must
+	not silently turn authentication off.  Link a client key instead.
+	"""
 	valid_keys = _get_valid_keys()
 	if not valid_keys:
-		return True
+		return False
 	auth_header = environ.get("HTTP_AUTHORIZATION", "")
 	if not auth_header.startswith("Bearer "):
 		return False
@@ -233,6 +240,8 @@ def _worker():
 		_event_queue.task_done()
 
 if __name__ == "__main__":
+	if not _get_valid_keys():
+		warn("CLIENT_KEYS is empty or has no usable entry: every /weight-track request will be refused")
 	_worker_thread = threading.Thread(target=_worker, daemon=True, name="event-queue-worker")
 	_worker_thread.start()
 	info("Server started on port %s" % (port))
